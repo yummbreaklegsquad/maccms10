@@ -314,6 +314,37 @@ class Make extends Base
         exit;
     }
 
+    // 分类主模板优先。只跟随当前主题内的静态 include，不执行模板表达式。
+    private function typePageSize($html, $tag, &$seen = [], $depth = 0)
+    {
+        $size = mac_make_paging_size($html, $tag, 0);
+        if ($size || !$html || $depth >= 8 || mac_tpl_suffix() !== '.html') {
+            return $size;
+        }
+        if (!preg_match_all('~\{include\s+file=(["\'])([\w/-]+)(?:\.html)?\1\s*/?\}~i', $html, $matches)) {
+            return 0;
+        }
+        $root = realpath($GLOBALS['MAC_ROOT_TEMPLATE']);
+        if (!$root) {
+            return 0;
+        }
+        foreach ($matches[2] as $name) {
+            $file = realpath($root . DIRECTORY_SEPARATOR . $name . '.html');
+            if (!$file || strpos($file, $root . DIRECTORY_SEPARATOR) !== 0 || isset($seen[$file]) || !is_file($file)) {
+                continue;
+            }
+            if (count($seen) >= 64) {
+                break;
+            }
+            $seen[$file] = true;
+            $size = $this->typePageSize(mac_read_file($file), $tag, $seen, $depth + 1);
+            if ($size) {
+                return $size;
+            }
+        }
+        return 0;
+    }
+
     public function type()
     {
         if($this->_param['tab'] =='art'){
@@ -384,13 +415,13 @@ class Make extends Base
                 $where['art_status'] = ['eq', 1];
                 $data_count = model('Art')->countData($where);
                 $html = mac_read_file($GLOBALS['MAC_ROOT_TEMPLATE'] . 'art/'.$type_info['type_tpl']);
-                $page_size = mac_make_paging_size($html, 'art', 0);
+                $page_size = $this->typePageSize($html, 'art');
             }
             else{
                 $where['vod_status'] = ['eq', 1];
                 $data_count = model('Vod')->countData($where);
                 $html = mac_read_file($GLOBALS['MAC_ROOT_TEMPLATE'] . 'vod/'.$type_info['type_tpl']);
-                $page_size = mac_make_paging_size($html, 'vod', 0);
+                $page_size = $this->typePageSize($html, 'vod');
             }
             if(empty($page_size)){
                 $page_size = 20;
@@ -440,8 +471,19 @@ class Make extends Base
             $this->label_type( $type_info['type_mid']==2 ? $GLOBALS['config']['view']['art_type'] : $GLOBALS['config']['view']['vod_type'] );
             $link = mac_url_type($type_info,['id'=>$id,'page'=>$i]);
 
-            $this->buildHtml($link,'./', mac_tpl_fetch($this->_param['tab'],$type_info['type_tpl'],'type') );
+            if (!$this->buildHtml($link,'./', mac_tpl_fetch($this->_param['tab'],$type_info['type_tpl'],'type'))) {
+                $this->echoLink(lang('save_err') . ' ' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8'), '', 'red');
+                return;
+            }
             $this->echoLink(''.lang('the').$i.''.lang('page'),$link);
+
+            if (ENTRANCE == 'admin' && $i == $page_count) {
+                $next = mac_url_type($type_info, ['id' => $id, 'page' => $i + 1]);
+                $file = reset_html_filename($next);
+                if ($file !== reset_html_filename($link) && is_file($file)) {
+                    $this->echoLink('检测到可能残留的旧分页，请核对（未删除）：' . htmlspecialchars($next, ENT_QUOTES, 'UTF-8'), '', 'red');
+                }
+            }
 
             if($GLOBALS['config']['app']['makesize'] == $n){
                 break;

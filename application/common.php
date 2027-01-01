@@ -1215,14 +1215,14 @@ function mac_make_paging_size($html, $tag, $default = 0)
         return $default;
     }
     $tag = preg_quote($tag, '/');
-    $labelRule = '\{maccms:' . $tag . '([^}]*paging="yes"[^}]*)\}';
+    $labelRule = '\{maccms:' . $tag . '(\s[^}]*?\bpaging=(["\'])yes\2[^}]*)\}';
     $labelRule = mac_buildregx($labelRule, 'is');
     if (!preg_match_all($labelRule, $html, $arr)) {
         return $default;
     }
     foreach ($arr[1] as $attrs) {
-        if (preg_match('/\bnum=["\'](\d+)["\']/', $attrs, $numMatch)) {
-            return intval($numMatch[1]);
+        if (preg_match('/\snum=(["\'])(\d+)\1/', $attrs, $numMatch)) {
+            return intval($numMatch[2]);
         }
     }
     return $default;
